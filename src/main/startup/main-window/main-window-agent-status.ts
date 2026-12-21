@@ -1,3 +1,4 @@
+import { installTernLabCodexReply } from './tern-lab-codex-reply'
 import { publishedOrcaSessionId } from '../../agent-hooks/identity/pane-agent-identities'
 import { agentHookServer } from '../../agent-hooks/server/agent-hook-server'
 import { setMigrationUnsupportedPtyListener } from '../../agent-hooks/observations/migration-unsupported-pty-state'
@@ -143,6 +144,7 @@ export function installMainWindowAgentStatusListeners(
     return
   }
   recordAgentStateCallback = options.onRecordAgentState
+  installTernLabCodexReply(agentHookServer)
   agentHookServer.setListener((row) => {
     const {
       paneKey,

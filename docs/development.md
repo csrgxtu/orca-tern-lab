@@ -59,7 +59,11 @@ After installing the locked root dependencies, run `sh config/scripts/developmen
 
 Open a **local** terminal. From the checkout, run `node config/scripts/development/tern-lab-mermaid.mjs` to print a native Mermaid flowchart through the PTY. In other folders pass the absolute path to that script. Tern renders live bytes; xterm still handles snapshots, normal terminal replies and flow control. **Use xterm** returns to the same shell. Set `localStorage.setItem('orca.ternLab', '0')` in this dev renderer to disable Tern for new panes.
 
-The guest accepts ordinary keystrokes, not clipboard paste or IME composition. Web content, navigation and network access are blocked in the sandbox. A plain Mermaid fence in Codex output is not a Tern Surface Protocol document: the demo emits the protocol explicitly. Rich surfaces are not retained in xterm snapshots.
+To try **diagrams, math and live pages** as one terminal output, launch the lab with `ORCA_TERN_WEB_ORIGINS=http://127.0.0.1:4173 sh config/scripts/development/launch/tern-lab.sh` from the checkout. In a local terminal inside it, change to the same checkout by absolute path (the lab home is isolated) and run `./node_modules/.bin/bun config/scripts/development/tern-lab-graphics-demo.ts`. The sample serves only its counter page on loopback; click its block, click **Increment**, then **Return to terminal**. Ctrl+C stops the sample server.
+
+For local Codex CLI replies, use `codex --no-alt-screen` in a visible lab terminal with Orca's Codex hooks enabled. Completed Mermaid fences, TeX math, and allowed links are projected into Tern's transcript; shell text, quoted examples and tool output are not treated as assistant replies. A standalone `webpage: https://preview.example/path` requests a page. A page stays at its Tern web-block position, not a separate browser tab. Tern's static scrollback copy supplies the page geometry; a sandboxed, credentialless iframe hosts the live page on click.
+
+Web frames are denied unless their origin is listed at launch. Use comma-separated exact origins (no paths or trailing slash), either HTTPS DNS names or `http://127.0.0.1:<port>`; the latter also permits HTTPS at that host and port. Sites that refuse framing cannot be embedded. Clipboard paste, IME composition, rich-history restore from xterm snapshots and fullscreen alternate-buffer reply projection are not supported in this experiment.
 
 ## Installs and Builds
 

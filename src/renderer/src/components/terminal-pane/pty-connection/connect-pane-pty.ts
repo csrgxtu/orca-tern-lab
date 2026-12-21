@@ -17,7 +17,7 @@ import { TerminalIdleCursorReset } from '../emulation/terminal-idle-cursor-reset
 import { TerminalStreamPosition } from '../pty-transport/delivery/terminal-stream-position'
 import { writeTerminalOutput } from '@/lib/pane-manager/terminal-output/pane-terminal-output-scheduler'
 import { createTerminalStructuralReplayCoordinator } from '@/lib/pane-manager/terminal-replay/terminal-structural-replay-coordinator'
-import { getTernLabPane } from '@/lib/pane-manager/terminal-rendering/tern-lab-pane'
+import { bindPanePtyView } from './bind-pane-pty-view'
 import { makePaneKey } from '../../../../../shared/workspace-layout/stable-pane-id'
 import type { AgentType } from '../../../../../shared/agent-status/contracts/agent-status-types'
 import { resolveExplicitTerminalTitleAgentType } from '../../../../../shared/agent-status/title/terminal-title-agent-type'
@@ -74,9 +74,6 @@ import { bindHiddenPaneMode2031Facts } from './emulation/pane-mode-2031-state'
 import { installPaneViewportClaim } from './geometry/pane-viewport-claim'
 import { installPtyInputRecovery } from './lifecycle/pty-input-recovery'
 import { installAgentPreReadyTypedDraft } from './startup/agent-pre-ready-typed-draft'
-import { installPtyInputForward } from './input/pty-input-forward'
-import { installPtyResizeForward } from './geometry/pty-resize-forward'
-import { installPtyResizeGeometry } from './geometry/pty-resize-geometry'
 import { type PanePtyBinding, createPanePtyBinding } from './pane-pty-binding'
 import { findTerminalTabForPane } from './terminal-tab-id'
 
@@ -335,33 +332,7 @@ export function connectPanePty(
     session.deps.clearExitedPanePtyLayoutBinding(session.pane.id, exitedPtyId)
   }
   installPtyKittyFileReader(session)
-  installPtyInputForward(session)
-  installPtyResizeForward(session)
-  installPtyResizeGeometry(session)
-  if (import.meta.env.DEV) {
-    const lab = getTernLabPane(pane.terminal)
-    if (lab) {
-      if (
-        session.executionHostId !== 'local' ||
-        session.terminalOwnerUnresolved ||
-        session.connectionOwnerHydrating ||
-        session.runtimeEnvironmentId ||
-        session.worktreeConnectionId ||
-        isRemoteRuntimePtyId(session.restoredPtyIdForTransport)
-      ) {
-        lab.dispose()
-      } else {
-        session.waitTeardowns.push(lab.dispose)
-        lab.mount({
-          isCurrent: isCurrentPaneTransport,
-          canInteract: () =>
-            isCurrentPaneTransport() && deps.isVisibleRef.current && deps.isActiveRef.current,
-          isActivePane: () => manager.getActivePane()?.terminal === pane.terminal,
-          activate: () => manager.setActivePane(pane.id, { focus: false, interaction: 'user' })
-        })
-      }
-    }
-  }
+  bindPanePtyView(session, isCurrentPaneTransport)
   installRunDeferredConnect(session)
   return createPanePtyBinding(session)
 }

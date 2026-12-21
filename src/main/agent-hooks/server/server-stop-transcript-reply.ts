@@ -44,6 +44,9 @@ export abstract class AgentHookServerStopTranscriptReply extends AgentHookServer
   /** One per pane with a read in flight; any later hook that changes the row ends it. */
   private readonly stopReplyClaims = new Map<string, StopReplyClaim>()
 
+  /** Optional desktop lab observer. Neither spool replay nor transcript retries go here. */
+  onLocalCodexTurn?: (event: IncomingAgentHookEvent, row: EnrichedAgentHookEventPayload) => void
+
   /** Whatever cancels a pending reply retry also ends the pane's pending reads. */
   protected override clearAssistantMessageRetry(paneKey: string): void {
     super.clearAssistantMessageRetry(paneKey)
@@ -79,6 +82,13 @@ export abstract class AgentHookServerStopTranscriptReply extends AgentHookServer
     // A refused hook must not retry onto, or end the read of, the row it lost to.
     if (enriched !== rowBefore && !normalized.stopTranscriptPath) {
       this.scheduleAssistantMessageRetry(source, body, enriched)
+    }
+    if (
+      source === 'codex' &&
+      enriched !== rowBefore &&
+      (event.hookEventName === 'UserPromptSubmit' || event.hookEventName === 'Stop')
+    ) {
+      this.onLocalCodexTurn?.(event, enriched)
     }
     this.followStopReply(rowBefore, enriched, normalized)
     return enriched

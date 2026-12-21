@@ -6,6 +6,12 @@ parent.postMessage(bootstrap.nonce, bootstrap.dataset.parent, [port2])
 bootstrap.remove()
 
 let surface
+const returnToGrid = () => {
+  surface?.focus()
+  const input = [...document.querySelectorAll('textarea')].find((el) => el.tabIndex === -1)
+  ;(input ?? canvas).focus({ preventScroll: true })
+}
+bindInlineWeb(canvas, (bootstrap.dataset.origins ?? '').split(' ').filter(Boolean), returnToGrid)
 let mounting = false
 let failed = false
 function fail(reason) {
@@ -165,8 +171,7 @@ port.onmessage = async ({ data }) => {
         })
       }
     } else if (surface && data.type === 'focus') {
-      canvas.focus({ preventScroll: true })
-      surface.focus()
+      returnToGrid()
     } else {
       fail('Unexpected Tern host message')
     }

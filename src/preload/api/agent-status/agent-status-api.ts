@@ -1,3 +1,4 @@
+import type { LocalCodexReply } from '../../../shared/agent-status/contracts/local-codex-reply'
 import type {
   AgentStatusClearIpcPayload,
   AgentStatusIpcPayload,
@@ -9,6 +10,8 @@ import type { ComputerAwakeStatus } from '../../../shared/app-lifecycle/computer
 import type { AgentListVerdictUpdate } from '../../../shared/agent-status/presentation/agent-list-status'
 
 export type AgentStatusApi = {
+  /** Desktop-only, pane-addressed live replies; no history or global subscription. */
+  onLocalCodexReply?: (paneKey: string, callback: (reply: LocalCodexReply) => void) => () => void
   /** Listen for agent status updates forwarded from native hook receivers. */
   onSet: (callback: (data: AgentStatusIpcPayload) => void) => () => void
   /** Listen for main-process cleanup that evicted cached hook status. */

@@ -1,4 +1,6 @@
 import guestScript from './tern-lab-guest.js?raw'
+import inlineWebScript from './tern-lab-inline-web.mjs?raw'
+import { getTernWebOrigins } from './tern-lab-web-policy'
 
 type SurfaceHooks = {
   onWrite(bytes: Uint8Array): void
@@ -69,12 +71,22 @@ function sandboxFrame(nonce: string): HTMLIFrameElement {
   frame.sandbox.add('allow-scripts')
   frame.allow = "webgpu *; clipboard-read 'none'; clipboard-write 'none'; fullscreen 'none'"
   frame.referrerPolicy = 'no-referrer'
+  // A credentialless ancestor also isolates Tern's native transcript web iframes.
+  // On engines without that boundary keep all network frames disabled.
+  const origins =
+    'credentialless' in frame
+      ? getTernWebOrigins(import.meta.env.VITE_ORCA_TERN_WEB_ORIGINS, location.origin)
+      : []
+  if (origins.length) {
+    frame.setAttribute('credentialless', '')
+  }
+  const frameSources = origins.length ? origins.join(' ') : "'none'"
   frame.style.cssText = 'display:block;border:0;width:100%;height:100%'
   frame.srcdoc = `<!doctype html><html><head><meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}' blob: 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src blob: data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}' blob: 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src blob: data:; connect-src 'none'; frame-src ${frameSources}; worker-src 'none'; base-uri 'none'; form-action 'none'">
     <style>html,body,canvas{margin:0;width:100%;height:100%;overflow:hidden}body{position:relative}canvas{display:block;outline:none}</style>
     </head><body><canvas tabindex="0" aria-label="Tern terminal"></canvas>
-    <script type="module" id="bootstrap" nonce="${nonce}" data-parent="${location.origin}">${guestScript}</script></body></html>`
+    <script type="module" id="bootstrap" nonce="${nonce}" data-parent="${location.origin}" data-origins="${origins.join(' ')}">${inlineWebScript}\n${guestScript}</script></body></html>`
   return frame
 }
 

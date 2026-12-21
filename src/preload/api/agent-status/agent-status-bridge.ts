@@ -1,6 +1,10 @@
 import { ipcRenderer } from 'electron'
 import { subscribeToIpc } from '../subscribe-to-ipc'
 import {
+  localCodexReplyChannel,
+  type LocalCodexReply
+} from '../../../shared/agent-status/contracts/local-codex-reply'
+import {
   AGENT_STATUS_BACKEND_READY,
   type AgentStatusClearIpcPayload,
   type AgentStatusIpcPayload,
@@ -12,6 +16,10 @@ import type { AgentListVerdictUpdate } from '../../../shared/agent-status/presen
 import type { PreloadApi } from '../../api-types'
 
 export const agentStatusApi = {
+  onLocalCodexReply: (paneKey: string, callback: (reply: LocalCodexReply) => void) =>
+    subscribeToIpc(localCodexReplyChannel(paneKey), (_event, reply: LocalCodexReply) =>
+      callback(reply)
+    ),
   onSet: (callback: (data: AgentStatusIpcPayload) => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent, data: AgentStatusIpcPayload) =>
       callback(data)

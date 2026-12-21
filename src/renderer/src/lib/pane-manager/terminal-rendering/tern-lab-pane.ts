@@ -5,6 +5,11 @@ import { focusPanePreservingOverlays } from '../pane-focus/pane-overlay-focus'
 import { safeFit } from '../terminal-fit/pane-fit'
 import { isTernLabEnabled, mountTernLabSurface } from './tern-lab-surface'
 import type { TernLabSurface } from './tern-lab-surface'
+import { buildTernReplyGraphics } from './tern-lab-reply-graphics'
+import { getTernWebOrigins } from './tern-lab-web-policy'
+import type { LocalCodexReply } from '../../../../../shared/agent-status/contracts/local-codex-reply'
+import { createNonSecureContextUuid } from '../../../../../shared/identifiers/non-secure-context-uuid'
+import { isTerminalScrollIntentRebuildInFlight } from '../terminal-scroll/terminal-scroll-intent-rebuild'
 
 type Grid = { cols: number; rows: number }
 type PaneBinding = {
@@ -12,6 +17,8 @@ type PaneBinding = {
   canInteract: () => boolean
   isActivePane: () => boolean
   activate: () => void
+  /** The connection filters by both durable pane key and the actual bound local PTY. */
+  listenForReplies?: (receive: (reply: LocalCodexReply) => void) => (() => void) | undefined
 }
 
 type TernLabPane = {
@@ -255,6 +262,42 @@ export function prepareTernLabPane(pane: ManagedPaneInternal): void {
       host.inert = false
       host.style.visibility = 'visible'
       host.dataset.ternLab = 'ready'
+      // Live-only decoration: never replay rich output from xterm, steal focus, or
+      // switch an application's alternate screen. Codex --no-alt-screen opts into flow.
+      const origins =
+        'credentialless' in HTMLIFrameElement.prototype
+          ? getTernWebOrigins(import.meta.env.VITE_ORCA_TERN_WEB_ORIGINS, location.origin)
+          : []
+      let lastSession: string | undefined
+      let lastTurn: string | undefined
+      const unsubscribe = binding.listenForReplies?.(({ sessionId, turnId, markdown }) => {
+        if (
+          !active ||
+          !binding.isCurrent() ||
+          terminal.buffer.active.type !== 'normal' ||
+          isTerminalScrollIntentRebuildInFlight(terminal) ||
+          (sessionId === lastSession && turnId === lastTurn)
+        ) {
+          return
+        }
+        lastSession = sessionId
+        lastTurn = turnId
+        try {
+          const bytes = buildTernReplyGraphics(
+            markdown,
+            `reply-${createNonSecureContextUuid()}`,
+            origins
+          )
+          if (bytes) {
+            mounted.feed(bytes)
+          }
+        } catch {
+          fail('Could not render reply graphics')
+        }
+      })
+      if (unsubscribe) {
+        abort.signal.addEventListener('abort', unsubscribe, { once: true })
+      }
       rollback = doc.createElement('button')
       rollback.type = 'button'
       rollback.textContent = 'Use xterm'
