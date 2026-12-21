@@ -34,6 +34,7 @@ import {
 import { attachInlineImages, detachInlineImages } from './terminal-rendering/pane-inline-images'
 import { installTerminalImeCandidateAnchor } from './terminal-input/terminal-ime-candidate-anchor'
 import { cancelPendingTerminalViewportPresents } from './terminal-rendering/pane-viewport-present'
+import { getTernLabPane, prepareTernLabPane } from './terminal-rendering/tern-lab-pane'
 import { releaseReplayGuardsForDisposedTerminal } from '@/components/terminal-pane/snapshots/replay-guard'
 
 import './pane-dom-creation'
@@ -110,6 +111,9 @@ export function openTerminal(
     detachHiddenDomRenderer(pane.terminal)
   }
 
+  if (import.meta.env.DEV) {
+    prepareTernLabPane(pane)
+  }
   attachPaneFitResizeObserver(pane)
 
   if (pane.pendingInitialFitRafId != null) {
@@ -191,6 +195,9 @@ export function disposePane(
   pane: ManagedPaneInternal,
   panes: Map<number, ManagedPaneInternal>
 ): void {
+  if (import.meta.env.DEV) {
+    getTernLabPane(pane.terminal)?.dispose()
+  }
   cancelPendingTerminalViewportPresents(pane.terminal)
   if (pane.pendingInitialFitRafId != null) {
     cancelAnimationFrame(pane.pendingInitialFitRafId)

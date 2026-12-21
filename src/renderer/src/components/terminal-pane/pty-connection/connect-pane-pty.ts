@@ -17,6 +17,7 @@ import { TerminalIdleCursorReset } from '../emulation/terminal-idle-cursor-reset
 import { TerminalStreamPosition } from '../pty-transport/delivery/terminal-stream-position'
 import { writeTerminalOutput } from '@/lib/pane-manager/terminal-output/pane-terminal-output-scheduler'
 import { createTerminalStructuralReplayCoordinator } from '@/lib/pane-manager/terminal-replay/terminal-structural-replay-coordinator'
+import { getTernLabPane } from '@/lib/pane-manager/terminal-rendering/tern-lab-pane'
 import { makePaneKey } from '../../../../../shared/workspace-layout/stable-pane-id'
 import type { AgentType } from '../../../../../shared/agent-status/contracts/agent-status-types'
 import { resolveExplicitTerminalTitleAgentType } from '../../../../../shared/agent-status/title/terminal-title-agent-type'
@@ -337,6 +338,30 @@ export function connectPanePty(
   installPtyInputForward(session)
   installPtyResizeForward(session)
   installPtyResizeGeometry(session)
+  if (import.meta.env.DEV) {
+    const lab = getTernLabPane(pane.terminal)
+    if (lab) {
+      if (
+        session.executionHostId !== 'local' ||
+        session.terminalOwnerUnresolved ||
+        session.connectionOwnerHydrating ||
+        session.runtimeEnvironmentId ||
+        session.worktreeConnectionId ||
+        isRemoteRuntimePtyId(session.restoredPtyIdForTransport)
+      ) {
+        lab.dispose()
+      } else {
+        session.waitTeardowns.push(lab.dispose)
+        lab.mount({
+          isCurrent: isCurrentPaneTransport,
+          canInteract: () =>
+            isCurrentPaneTransport() && deps.isVisibleRef.current && deps.isActiveRef.current,
+          isActivePane: () => manager.getActivePane()?.terminal === pane.terminal,
+          activate: () => manager.setActivePane(pane.id, { focus: false, interaction: 'user' })
+        })
+      }
+    }
+  }
   installRunDeferredConnect(session)
   return createPanePtyBinding(session)
 }

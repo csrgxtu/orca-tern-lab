@@ -53,6 +53,14 @@ pnpm dev:seed-profile [--from=<profile dir>] [--to=<profile dir>] [--reset]
 pnpm dev:fresh [--keep] [--seed-from[=<profile dir>]]   # temporary profile, removed on exit
 ```
 
+### Tern terminal experiment (macOS desktop)
+
+After installing the locked root dependencies, run `sh config/scripts/development/launch/tern-lab.sh` from this checkout. The launcher uses a separate home, Orca profile and Codex home under `~/.orca-tern-lab/`; it does not seed the installed app's accounts or sessions. It accepts the tools in `~/.orca-tern-lab/tools/node_modules/.bin` or the system path. The first run verifies and caches the two Tern 1.0.1 web assets (about 114 MiB). They are not shipped in the packaged application.
+
+Open a **local** terminal. From the checkout, run `node config/scripts/development/tern-lab-mermaid.mjs` to print a native Mermaid flowchart through the PTY. In other folders pass the absolute path to that script. Tern renders live bytes; xterm still handles snapshots, normal terminal replies and flow control. **Use xterm** returns to the same shell. Set `localStorage.setItem('orca.ternLab', '0')` in this dev renderer to disable Tern for new panes.
+
+The guest accepts ordinary keystrokes, not clipboard paste or IME composition. Web content, navigation and network access are blocked in the sandbox. A plain Mermaid fence in Codex output is not a Tern Surface Protocol document: the demo emits the protocol explicitly. Rich surfaces are not retained in xterm snapshots.
+
 ## Installs and Builds
 
 - Local installs use pnpm's global virtual store (`~/pnpm/store`) shared by all worktrees. Do not keep a `node_modules` in your home directory: it hides missing-dependency bugs. Set `ORCA_PNPM_GLOBAL_VIRTUAL_STORE=0` in your shell to opt out.

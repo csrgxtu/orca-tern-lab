@@ -2,6 +2,7 @@ tsconfig.*.tsbuildinfo
 
 # Exclude accidental tsc output; retain hand-authored declarations below.
 src/**/*.js
+!src/renderer/src/lib/pane-manager/terminal-rendering/tern-lab-guest.js
 src/**/*.d.ts
 /electron.vite.config.js
 /electron.vite.config.d.ts
@@ -63,6 +64,7 @@ desktop.ini
 
 .oxlintcache
 /.cache/vite/
+/.cache/tern-lab/
 /.cache/vite.lock/
 /.cache/typecheck/
 /cloud/.cache/typecheck/

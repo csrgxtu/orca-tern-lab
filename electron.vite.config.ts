@@ -30,6 +30,7 @@ import { createViteCacheRetentionPlugin } from './config/build-plugins/vite-cach
 import { MAIN_BUILD_ENTRY_POINTS } from './config/build-plugins/main-build-entry-points'
 import { createPlainNodeEntryGuardPlugin } from './config/build-plugins/plain-node-entry-guard'
 import { createDevServeConfig } from './config/build-plugins/dev-serve-config'
+import { ternLabAssets } from './config/build-plugins/tern-lab-assets'
 import {
   ignoreIneffectiveDynamicImport,
   RENDERER_CHUNK_SIZE_WARNING_LIMIT_KB
@@ -277,6 +278,7 @@ export const electronViteConfig: UserConfig = {
     },
     plugins: [
       react(reactPluginOptions()),
+      ternLabAssets(),
       tailwindcss(),
       createRendererCssSupportedFallbacksPlugin(),
       createKatexWoff2OnlyPlugin(),

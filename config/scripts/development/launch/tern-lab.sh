@@ -1,0 +1,15 @@
+#!/bin/sh
+# Run with sh from any directory. Don't inherit the invoking Orca session or its credentials.
+set -eu
+repo=$(CDPATH='' cd -- "$(dirname -- "$0")/../../../.." && pwd -P)
+lab="$HOME/.orca-tern-lab"
+base_path="$lab/tools/node_modules/.bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+mkdir -p -m 700 "$lab/home" "$lab/profile" "$lab/codex"
+cd "$repo"
+PATH="$base_path" node config/scripts/development/setup/prepare-tern-lab.mjs
+exec env -i HOME="$lab/home" USER="$(id -un)" LOGNAME="$(id -un)" SHELL=/bin/zsh \
+  PATH="$base_path" LANG="${LANG:-en_US.UTF-8}" TMPDIR="${TMPDIR:-/tmp}" \
+  ORCA_DEV_USER_DATA_PATH="$lab/profile" CODEX_HOME="$lab/codex" \
+  VITE_ORCA_TERN_LAB=1 ORCA_BACKGROUND_LAUNCH="${ORCA_BACKGROUND_LAUNCH:-0}" \
+  ORCA_SKIP_DEV_WEB_PREPARE=1 ORCA_PNPM_GLOBAL_VIRTUAL_STORE=0 \
+  HUSKY=0 pnpm dev
