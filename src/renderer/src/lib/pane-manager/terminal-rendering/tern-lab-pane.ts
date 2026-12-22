@@ -5,10 +5,10 @@ import { focusPanePreservingOverlays } from '../pane-focus/pane-overlay-focus'
 import { safeFit } from '../terminal-fit/pane-fit'
 import { isTernLabEnabled, mountTernLabSurface } from './tern-lab-surface'
 import type { TernLabSurface } from './tern-lab-surface'
-import { buildTernReplyGraphics } from './tern-lab-reply-graphics'
-import { getTernWebOrigins } from './tern-lab-web-policy'
+import { bindCodexReplies, markdownFeeder } from './tern-lab-markdown-delivery'
+import { bindKiroDelivery } from './tern-lab-kiro-delivery'
 import type { LocalCodexReply } from '../../../../../shared/agent-status/contracts/local-codex-reply'
-import { createNonSecureContextUuid } from '../../../../../shared/identifiers/non-secure-context-uuid'
+import type { LocalKiroGraphics } from '../../../../../shared/agent-status/contracts/local-kiro-graphics'
 import { isTerminalScrollIntentRebuildInFlight } from '../terminal-scroll/terminal-scroll-intent-rebuild'
 
 type Grid = { cols: number; rows: number }
@@ -17,8 +17,10 @@ type PaneBinding = {
   canInteract: () => boolean
   isActivePane: () => boolean
   activate: () => void
-  /** The connection filters by both durable pane key and the actual bound local PTY. */
+  /** Channels are pane-addressed; also require the current, visible transport's actual PTY. */
+  acceptsReply: (ptyId: string) => boolean
   listenForReplies?: (receive: (reply: LocalCodexReply) => void) => (() => void) | undefined
+  listenForKiroGraphics?: (receive: (reply: LocalKiroGraphics) => void) => (() => void) | undefined
 }
 
 type TernLabPane = {
@@ -207,6 +209,27 @@ export function prepareTernLabPane(pane: ManagedPaneInternal): void {
       if (abort.signal.aborted || !binding.isCurrent()) {
         return stop(false)
       }
+      const feedMarkdown = markdownFeeder((bytes) => surface?.feed(bytes))
+
+      const showPendingKiro = bindKiroDelivery({
+        host,
+        signal: abort.signal,
+        accepts: binding.acceptsReply,
+        listen: binding.listenForKiroGraphics,
+        focus: () => {
+          if (binding.canInteract() && binding.isActivePane()) {
+            focusPanePreservingOverlays(pane)
+          }
+        },
+        markdown: (text) => {
+          if (
+            terminal.buffer.active.type === 'normal' &&
+            !isTerminalScrollIntentRebuildInFlight(terminal)
+          ) {
+            feedMarkdown(text)
+          }
+        }
+      })
       const mounted = await mountTernLabSurface(host, {
         signal: abort.signal,
         onWrite(bytes) {
@@ -262,42 +285,18 @@ export function prepareTernLabPane(pane: ManagedPaneInternal): void {
       host.inert = false
       host.style.visibility = 'visible'
       host.dataset.ternLab = 'ready'
-      // Live-only decoration: never replay rich output from xterm, steal focus, or
-      // switch an application's alternate screen. Codex --no-alt-screen opts into flow.
-      const origins =
-        'credentialless' in HTMLIFrameElement.prototype
-          ? getTernWebOrigins(import.meta.env.VITE_ORCA_TERN_WEB_ORIGINS, location.origin)
-          : []
-      let lastSession: string | undefined
-      let lastTurn: string | undefined
-      const unsubscribe = binding.listenForReplies?.(({ sessionId, turnId, markdown }) => {
-        if (
-          !active ||
-          !binding.isCurrent() ||
-          terminal.buffer.active.type !== 'normal' ||
-          isTerminalScrollIntentRebuildInFlight(terminal) ||
-          (sessionId === lastSession && turnId === lastTurn)
-        ) {
-          return
-        }
-        lastSession = sessionId
-        lastTurn = turnId
-        try {
-          const bytes = buildTernReplyGraphics(
-            markdown,
-            `reply-${createNonSecureContextUuid()}`,
-            origins
-          )
-          if (bytes) {
-            mounted.feed(bytes)
-          }
-        } catch {
-          fail('Could not render reply graphics')
-        }
-      })
-      if (unsubscribe) {
-        abort.signal.addEventListener('abort', unsubscribe, { once: true })
-      }
+      showPendingKiro()
+      bindCodexReplies(
+        binding.listenForReplies,
+        (id) =>
+          active &&
+          binding.acceptsReply(id) &&
+          terminal.buffer.active.type === 'normal' &&
+          !isTerminalScrollIntentRebuildInFlight(terminal),
+        feedMarkdown,
+        fail,
+        abort.signal
+      )
       rollback = doc.createElement('button')
       rollback.type = 'button'
       rollback.textContent = 'Use xterm'

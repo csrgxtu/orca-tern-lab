@@ -5,6 +5,13 @@ import {
   type LocalCodexReply
 } from '../../../shared/agent-status/contracts/local-codex-reply'
 import {
+  LOCAL_KIRO_GRAPHICS_SUBSCRIBE,
+  LOCAL_KIRO_GRAPHICS_UNSUBSCRIBE,
+  localKiroGraphicsChannel,
+  type LocalKiroGraphics
+} from '../../../shared/agent-status/contracts/local-kiro-graphics'
+import { parsePaneKey } from '../../../shared/workspace-layout/stable-pane-id'
+import {
   AGENT_STATUS_BACKEND_READY,
   type AgentStatusClearIpcPayload,
   type AgentStatusIpcPayload,
@@ -20,6 +27,44 @@ export const agentStatusApi = {
     subscribeToIpc(localCodexReplyChannel(paneKey), (_event, reply: LocalCodexReply) =>
       callback(reply)
     ),
+  onLocalKiroGraphics: (paneKey: string, callback: (graphics: LocalKiroGraphics) => void) => {
+    if (typeof paneKey !== 'string' || paneKey.length > 200 || !parsePaneKey(paneKey)) {
+      throw new TypeError('Expected a terminal pane key')
+    }
+    if (typeof callback !== 'function') {
+      throw new TypeError('Expected a graphics listener')
+    }
+    const id = crypto.randomUUID()
+    let admitted = false
+    let closed = false
+    const detach = subscribeToIpc(
+      localKiroGraphicsChannel(paneKey),
+      (_event, message: LocalKiroGraphics | string) => {
+        // The acknowledgement precedes new graphics on this channel. Ignore anything
+        // already in flight from an earlier mount, including its acknowledgement.
+        if (typeof message === 'string') {
+          if (message === id) {
+            admitted = true
+          }
+        } else if (admitted && !closed) {
+          callback(message)
+        }
+      }
+    )
+    try {
+      ipcRenderer.send(LOCAL_KIRO_GRAPHICS_SUBSCRIBE, paneKey, id)
+    } catch (error) {
+      detach()
+      throw error
+    }
+    return () => {
+      if (!closed) {
+        closed = true
+        detach()
+        ipcRenderer.send(LOCAL_KIRO_GRAPHICS_UNSUBSCRIBE, id)
+      }
+    }
+  },
   onSet: (callback: (data: AgentStatusIpcPayload) => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent, data: AgentStatusIpcPayload) =>
       callback(data)

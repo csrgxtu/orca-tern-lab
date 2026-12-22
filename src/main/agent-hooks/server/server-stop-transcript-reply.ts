@@ -1,4 +1,6 @@
 import { stat } from 'node:fs/promises'
+import { readKiroGraphicsHook, type KiroTurnObserver } from '../../kiro/kiro-graphics-hook'
+import { stillKiroObservation } from '../../kiro/kiro-graphics-freshness'
 import type { AgentHookEventPayload } from '../../../shared/agent-hook-listener/listener-event'
 import { droidVerdictFields } from '../../../shared/agent-hook-listener/providers/droid/droid-turn-outcome'
 import type { AgentHookSource } from '../../../shared/agent-hook-listener/transport/agent-hook-relay'
@@ -46,6 +48,7 @@ export abstract class AgentHookServerStopTranscriptReply extends AgentHookServer
 
   /** Optional desktop lab observer. Neither spool replay nor transcript retries go here. */
   onLocalCodexTurn?: (event: IncomingAgentHookEvent, row: EnrichedAgentHookEventPayload) => void
+  onLocalKiroTurn?: KiroTurnObserver
 
   /** Whatever cancels a pending reply retry also ends the pane's pending reads. */
   protected override clearAssistantMessageRetry(paneKey: string): void {
@@ -75,7 +78,17 @@ export abstract class AgentHookServerStopTranscriptReply extends AgentHookServer
     normalized: NormalizedLocalHook
   ): EnrichedAgentHookEventPayload | undefined {
     const rowBefore = this.state.lastStatusByPaneKey.get(event.paneKey)
-    const enriched = this.applyObservedLocalHook(event, normalized.onAccepted)
+    const observeKiro = source === 'kiro' && this.onLocalKiroTurn
+    let admitted = false
+    const enriched = this.applyObservedLocalHook(
+      event,
+      observeKiro
+        ? () => {
+            admitted = true
+            normalized.onAccepted?.()
+          }
+        : normalized.onAccepted
+    )
     if (!enriched) {
       return undefined
     }
@@ -89,6 +102,21 @@ export abstract class AgentHookServerStopTranscriptReply extends AgentHookServer
       (event.hookEventName === 'UserPromptSubmit' || event.hookEventName === 'Stop')
     ) {
       this.onLocalCodexTurn?.(event, enriched)
+    }
+    if (observeKiro && admitted && enriched !== rowBefore) {
+      const hook = readKiroGraphicsHook(body, event)
+      if (hook) {
+        const token = this.token
+        const generation = this.statusHookGeneration
+        observeKiro(event, enriched, hook, generation, () => {
+          return (
+            this.statusHooksEnabled &&
+            this.token === token &&
+            this.statusHookGeneration === generation &&
+            stillKiroObservation(this.state.lastStatusByPaneKey.get(event.paneKey), enriched, event)
+          )
+        })
+      }
     }
     this.followStopReply(rowBefore, enriched, normalized)
     return enriched

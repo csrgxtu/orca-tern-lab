@@ -1,4 +1,5 @@
 import { installTernLabCodexReply } from './tern-lab-codex-reply'
+import { installTernLabKiroGraphics } from './tern-lab-kiro-graphics'
 import { publishedOrcaSessionId } from '../../agent-hooks/identity/pane-agent-identities'
 import { agentHookServer } from '../../agent-hooks/server/agent-hook-server'
 import { setMigrationUnsupportedPtyListener } from '../../agent-hooks/observations/migration-unsupported-pty-state'
@@ -145,6 +146,7 @@ export function installMainWindowAgentStatusListeners(
   }
   recordAgentStateCallback = options.onRecordAgentState
   installTernLabCodexReply(agentHookServer)
+  installTernLabKiroGraphics(agentHookServer)
   agentHookServer.setListener((row) => {
     const {
       paneKey,

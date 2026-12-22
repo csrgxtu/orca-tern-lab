@@ -31,17 +31,15 @@ export function bindPanePtyView(session: ConnectPanePtySession, isCurrent: () =>
   session.waitTeardowns.push(lab.dispose)
   lab.mount({
     isCurrent,
+    acceptsReply: (ptyId) =>
+      isCurrent() &&
+      deps.isVisibleRef.current &&
+      session.activePanePtyBinding === ptyId &&
+      session.transport.getPtyId() === ptyId,
     listenForReplies: (receive) =>
-      window.api.agentStatus.onLocalCodexReply?.(session.cacheKey, (reply) => {
-        if (
-          isCurrent() &&
-          deps.isVisibleRef.current &&
-          session.activePanePtyBinding === reply.ptyId &&
-          session.transport.getPtyId() === reply.ptyId
-        ) {
-          receive(reply)
-        }
-      }),
+      window.api.agentStatus.onLocalCodexReply?.(session.cacheKey, receive),
+    listenForKiroGraphics: (receive) =>
+      window.api.agentStatus.onLocalKiroGraphics?.(session.cacheKey, receive),
     canInteract: () => isCurrent() && deps.isVisibleRef.current && deps.isActiveRef.current,
     isActivePane: () => manager.getActivePane()?.terminal === pane.terminal,
     activate: () => manager.setActivePane(pane.id, { focus: false, interaction: 'user' })

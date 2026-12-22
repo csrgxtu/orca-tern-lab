@@ -2,8 +2,9 @@
 # Run with sh from any directory. Don't inherit the invoking Orca session or its credentials.
 set -eu
 repo=$(CDPATH='' cd -- "$(dirname -- "$0")/../../../.." && pwd -P)
-lab="$HOME/.orca-tern-lab"
-base_path="$lab/tools/node_modules/.bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+lab="${ORCA_TERN_LAB_DIR:-$HOME/.orca-tern-lab}"
+case "$lab" in /*) ;; *) echo 'ORCA_TERN_LAB_DIR must be an absolute path' >&2; exit 2 ;; esac
+base_path="$HOME/.orca-tern-lab/tools/node_modules/.bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 mkdir -p -m 700 "$lab/home" "$lab/profile" "$lab/codex"
 cd "$repo"
 PATH="$base_path" node config/scripts/development/setup/prepare-tern-lab.mjs

@@ -65,6 +65,10 @@ For local Codex CLI replies, use `codex --no-alt-screen` in a visible lab termin
 
 Web frames are denied unless their origin is listed at launch. Use comma-separated exact origins (no paths or trailing slash), either HTTPS DNS names or `http://127.0.0.1:<port>`; the latter also permits HTTPS at that host and port. Sites that refuse framing cannot be embedded. Clipboard paste, IME composition, rich-history restore from xterm snapshots and fullscreen alternate-buffer reply projection are not supported in this experiment.
 
+**Kiro CLI (local macOS, V3).** Use the Kiro CLI terminal, not a structured Chat tab. With Orca's Kiro agent hooks enabled, a completed reply containing `![Chart](./qps.png)` displays the actual PNG in a dismissible image row inside the same pane, including Kiro's normal full-screen TUI. Keep the terminal visible through the turn. The original TUI can still print `[image: Chart]`; the row is the image, and the composer stays usable. Only regular PNGs inside that workspace are read (up to three, 4 MiB combined). Files in `/tmp`, remote URLs, and labels without an image reference are not loaded. Ask Kiro to save outputs under the workspace and link them. New replies are displayed; existing history is not replayed.
+
+To test beside an already running lab instance, use a separate checkout and an absolute `ORCA_TERN_LAB_DIR`, e.g. `ORCA_TERN_LAB_DIR="$HOME/.orca-kiro-lab" sh config/scripts/development/launch/tern-lab.sh`. Never point concurrent instances at the same profile. A new profile may require its own Kiro login and Kiro hook setup.
+
 ## Installs and Builds
 
 - Local installs use pnpm's global virtual store (`~/pnpm/store`) shared by all worktrees. Do not keep a `node_modules` in your home directory: it hides missing-dependency bugs. Set `ORCA_PNPM_GLOBAL_VIRTUAL_STORE=0` in your shell to opt out.

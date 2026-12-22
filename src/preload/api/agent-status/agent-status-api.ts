@@ -1,4 +1,5 @@
 import type { LocalCodexReply } from '../../../shared/agent-status/contracts/local-codex-reply'
+import type { LocalKiroGraphics } from '../../../shared/agent-status/contracts/local-kiro-graphics'
 import type {
   AgentStatusClearIpcPayload,
   AgentStatusIpcPayload,
@@ -12,6 +13,11 @@ import type { AgentListVerdictUpdate } from '../../../shared/agent-status/presen
 export type AgentStatusApi = {
   /** Desktop-only, pane-addressed live replies; no history or global subscription. */
   onLocalCodexReply?: (paneKey: string, callback: (reply: LocalCodexReply) => void) => () => void
+  /** Live local Kiro graphics for this pane only; unsubscribing does not retain a replay. */
+  onLocalKiroGraphics?: (
+    paneKey: string,
+    callback: (graphics: LocalKiroGraphics) => void
+  ) => () => void
   /** Listen for agent status updates forwarded from native hook receivers. */
   onSet: (callback: (data: AgentStatusIpcPayload) => void) => () => void
   /** Listen for main-process cleanup that evicted cached hook status. */
