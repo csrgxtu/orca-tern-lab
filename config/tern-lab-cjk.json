@@ -1,0 +1,14 @@
+{
+  "font": {
+    "name": "NotoSansCJKsc-Regular.otf",
+    "url": "https://raw.githubusercontent.com/notofonts/noto-cjk/523d033d6cb47f4a80c58a35753646f5c3608a78/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf",
+    "size": 16437364,
+    "sha256": "2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b"
+  },
+  "license": {
+    "name": "noto-web-OFL.txt",
+    "url": "https://raw.githubusercontent.com/stencil-hq/tern/5803524438263d8d76024bfbcf373c4b27eaf4f1/tools/licenses/noto-web-OFL.txt",
+    "size": 6345,
+    "sha256": "d65bb1781e81094ea96ca1a5d6e1e3aedad44eee83a6a910ec3176fda88813ea"
+  }
+}

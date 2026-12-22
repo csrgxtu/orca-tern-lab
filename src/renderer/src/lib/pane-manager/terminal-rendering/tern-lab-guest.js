@@ -124,13 +124,24 @@ function onResize(cols, rows) {
   port.postMessage({ type: 'resize', cols, rows })
 }
 
-async function mount(js, wasm) {
+let acceptCjkFace
+
+async function mount(js, wasm, cjkCatalogUrl) {
   if (self.origin !== 'null' || 'api' in window || 'require' in window || 'process' in window) {
     throw new Error('Tern requires an opaque frame without a preload')
   }
   if (!navigator.gpu) {
     throw new Error('WebGPU is unavailable in the Tern sandbox')
   }
+  installTernFontFetch(
+    self,
+    cjkCatalogUrl,
+    () =>
+      new Promise((resolve) => {
+        acceptCjkFace = resolve
+        port.postMessage({ type: 'need-cjk' })
+      })
+  )
   const url = URL.createObjectURL(new Blob([js], { type: 'text/javascript' }))
   let module
   try {
@@ -159,7 +170,10 @@ port.onmessage = async ({ data }) => {
   try {
     if (data.type === 'mount' && !mounting) {
       mounting = true
-      await mount(data.js, data.wasm)
+      await mount(data.js, data.wasm, data.cjkCatalogUrl)
+    } else if (data.type === 'cjk-face' && acceptCjkFace && data.font instanceof Blob) {
+      acceptCjkFace(data.font)
+      acceptCjkFace = undefined
     } else if (surface && data.type === 'feed') {
       surface.feedRaw(data.bytes)
       size += data.bytes.byteLength

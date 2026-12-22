@@ -1,10 +1,11 @@
-// Development only: pin both files to the official 1.0.1 build manifest.
+// Development only: pin the web runtime and its matching, unmodified standalone CJK face.
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
 import { mkdir, rename, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import cjk from '../../../tern-lab-cjk.json' with { type: 'json' }
 
 const version = '1.0.1'
 const artifacts = [
@@ -33,7 +34,7 @@ async function verify(file, size, sha) {
   return length === size && hash.digest('hex') === sha
 }
 await mkdir(dir, { recursive: true })
-for (const [name, size, sha] of artifacts) {
+async function prepare(name, size, sha, url) {
   const target = join(dir, name)
   if (
     !(await verify(target, size, sha).catch((err) => {
@@ -43,7 +44,6 @@ for (const [name, size, sha] of artifacts) {
       throw err
     }))
   ) {
-    const url = `https://build.stencil.so/web/tern/${version}/${name}`
     const tmp = `${target}.${randomUUID()}.tmp`
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(180000) })
@@ -60,4 +60,15 @@ for (const [name, size, sha] of artifacts) {
     }
   }
   console.log(`${name}: verified ${size} bytes`)
+}
+for (const [name, size, sha] of artifacts) {
+  await prepare(name, size, sha, `https://build.stencil.so/web/tern/${version}/${name}`)
+}
+try {
+  for (const file of [cjk.license, cjk.font]) {
+    await prepare(file.name, file.size, file.sha256, file.url)
+  }
+} catch (error) {
+  // Offline first launch: English still works; a pane that needs missing CJK glyphs uses xterm.
+  console.warn(`[tern-lab] CJK font unavailable: ${error.message}`)
 }
