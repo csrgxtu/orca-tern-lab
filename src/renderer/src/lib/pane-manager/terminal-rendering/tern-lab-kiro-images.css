@@ -1,17 +1,22 @@
-/* Resize the live terminal through its existing grid observer. Do not cover the input rows. */
-[data-tern-lab]:has(> [data-tern-kiro-images]) {
+/* Both renderers live in the observed xterm box; give it a real, smaller grid area. */
+.pane:has(> [data-tern-kiro-images]) {
   display: grid;
-  grid-template: min(35%, 260px) minmax(0, 1fr) / minmax(0, 1fr);
+  grid-template: minmax(0, 1fr) var(--kiro-strip-height, 35%) / minmax(0, 1fr);
+}
+
+.pane:has(> [data-tern-kiro-images]) > .xterm-container {
+  grid-area: 1 / 1;
 }
 
 [data-tern-kiro-images] {
+  grid-area: 2 / 1;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
-  border-bottom: 1px solid #404040;
-  background: #191919;
-  color: #eee;
-  font: 12px/1.4 system-ui, sans-serif;
+  border-top: 1px solid var(--border);
+  background: var(--card);
+  color: var(--card-foreground);
+  font: var(--text-xs) / 1.4 var(--font-sans);
 }
 
 [data-tern-kiro-images] > header {
@@ -24,7 +29,8 @@
 [data-tern-kiro-images] button {
   padding: 2px 8px;
   border-radius: 4px;
-  background: #333;
+  background: var(--secondary);
+  color: var(--secondary-foreground);
   cursor: pointer;
 }
 

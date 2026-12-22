@@ -18,8 +18,21 @@ export function createKiroImageStrip(host: HTMLElement, returnFocus: () => void)
   dismiss.type = 'button'
   dismiss.textContent = 'Dismiss'
   dismiss.setAttribute('aria-label', 'Dismiss reply images')
+  let heightPercent = 35
+  const sizeButtons = [-5, 5].map((step) => {
+    const button = doc.createElement('button')
+    button.type = 'button'
+    button.textContent = step < 0 ? '−' : '+'
+    button.title = step < 0 ? 'Reduce image height' : 'Increase image height'
+    button.setAttribute('aria-label', button.title)
+    button.onclick = () => {
+      heightPercent = Math.max(20, Math.min(50, heightPercent + step))
+      host.style.setProperty('--kiro-strip-height', `${heightPercent}%`)
+    }
+    return button
+  })
   const gallery = doc.createElement('div')
-  header.append(label, dismiss)
+  header.append(label, dismiss, ...sizeButtons)
   strip.append(header, gallery)
 
   function releaseImages(): void {
@@ -30,6 +43,8 @@ export function createKiroImageStrip(host: HTMLElement, returnFocus: () => void)
   }
   function dispose(): void {
     strip.remove()
+    host.style.removeProperty('--kiro-strip-height')
+    heightPercent = 35
     releaseImages()
   }
   function hide(): void {
@@ -39,7 +54,7 @@ export function createKiroImageStrip(host: HTMLElement, returnFocus: () => void)
       returnFocus()
     }
   }
-  // A pointer dismissal must not blur the typing iframe. Keyboard users can still tab to Dismiss.
+  // Pointer controls leave typing focus in the current renderer; keyboard users can tab to them.
   strip.onmousedown = (event) => event.preventDefault()
   dismiss.onclick = hide
 
@@ -71,8 +86,8 @@ export function createKiroImageStrip(host: HTMLElement, returnFocus: () => void)
         images.length === 1 ? 'Kiro reply image' : `Kiro reply images (${images.length})`
       gallery.scrollLeft = 0
       if (!strip.parentElement) {
-        // Never move or reparent the browsing context: its live grid owns the composer and focus.
-        host.prepend(strip)
+        // Neither the live xterm element nor the Tern iframe may be reparented.
+        host.append(strip)
       }
     } catch {
       hide()

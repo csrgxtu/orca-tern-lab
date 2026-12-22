@@ -13,6 +13,7 @@ export function bindPanePtyFit(session: ConnectPanePtySession): void {
   session.setPanePtyFitBinding = (ptyId: string): void => {
     bindPanePtyId(session.pane.id, ptyId, session.deps.tabId)
     session.pane.container.dataset.ptyId = ptyId
+    session.onLabPtyOwnerChanged?.(ptyId)
     if (
       session.deps.isVisibleRef.current &&
       isRemoteRuntimePtyId(ptyId) &&
@@ -50,6 +51,7 @@ export function bindPanePtyFitRelease(session: ConnectPanePtySession): void {
     session.activePanePtyBinding = null
     session.activePanePtyBindingBoundAt = null
     delete session.pane.container.dataset.ptyId
+    session.onLabPtyOwnerChanged?.(null)
     delete session.pane.container.dataset.ptyRecoveryState
   }
 }

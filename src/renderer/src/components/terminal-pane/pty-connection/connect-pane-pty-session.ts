@@ -12,6 +12,7 @@ export type ConnectPanePtySession = {
   cacheKey: string
   disposed: boolean
   waitTeardowns: (() => void)[]
+  onLabPtyOwnerChanged?: (ptyId: string | null) => void
   pane: ManagedPane
   manager: PaneManager
   deps: PtyConnectionDeps

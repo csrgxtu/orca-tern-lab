@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import {
   appendFile,
+  chmod,
+  cp,
   link,
   mkdir,
   mkdtemp,
@@ -11,9 +13,10 @@ import {
   writeFile
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join, sep } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readKiroGraphicsJournal } from './kiro-graphics-journal'
+import * as snapshots from './kiro-journal-snapshot'
 
 const sessionId = 'sess_dc17e658-cf15-4822-80df-0f356f21879a'
 const openedAt = Date.parse('2026-10-02T16:04:12.100Z')
@@ -70,6 +73,8 @@ beforeEach(async () => {
   await mkdir(cwd)
   home = join(root, 'kiro-home')
   vi.stubEnv('KIRO_HOME', home)
+  vi.stubEnv('ORCA_TERN_KIRO_JOURNAL_HOME', undefined)
+  vi.stubEnv('VITE_ORCA_TERN_LAB', undefined)
   const key = process.platform === 'win32' ? cwd.replaceAll('\\', '/').toLowerCase() : cwd
   const hash = createHash('sha256').update(key).digest('hex').slice(0, 16)
   session = join(home, 'sessions', hash, sessionId)
@@ -390,6 +395,120 @@ describe('readKiroGraphicsJournal', () => {
       { prompt: '' }
     ]) {
       await expect(readKiroGraphicsJournal({ ...base, cwd, ...overrides })).resolves.toBeUndefined()
+    }
+  })
+})
+
+describe('launcher-authorized Kiro journal home', () => {
+  let primary: string
+  let primaryManifest: string
+  const override = 'ORCA_TERN_KIRO_JOURNAL_HOME'
+  const read = (transcriptPath?: string) =>
+    readKiroGraphicsJournal({ ...base, cwd, transcriptPath })
+
+  beforeEach(async () => {
+    // The invoking account's KIRO_HOME and the synthetic lab HOME are both temporary fixtures.
+    const lab = join(root, 'lab-home')
+    await mkdir(lab)
+    vi.stubEnv('HOME', lab)
+    vi.stubEnv('USERPROFILE', lab)
+    primary = join(lab, '.kiro')
+    vi.stubEnv('KIRO_HOME', primary)
+    vi.stubEnv('VITE_ORCA_TERN_LAB', '1')
+    vi.stubEnv(override, home)
+    primaryManifest = join(primary, relative(home, manifest))
+  })
+
+  it('reads the authorized outside-lab KIRO_HOME with or without its exact transcript path', async () => {
+    await expect(read()).resolves.toBe(reply)
+    await expect(read(messages)).resolves.toBe(reply)
+    await expect(read(join(primary, relative(home, messages)))).resolves.toBeUndefined()
+    await expect(readKiroGraphicsJournal({ ...base, cwd: root })).resolves.toBeUndefined()
+    await writeFile(manifest, JSON.stringify({ id: sessionId, cwd: root, workspacePaths: [cwd] }))
+    await expect(read(messages)).resolves.toBeUndefined()
+  })
+
+  it('does not treat a hook path as opt-in or accept the launcher flag outside lab mode', async () => {
+    for (const flag of [undefined, '', '0', 'true']) {
+      vi.stubEnv('VITE_ORCA_TERN_LAB', flag)
+      await expect(read(messages)).resolves.toBeUndefined()
+    }
+    vi.stubEnv('VITE_ORCA_TERN_LAB', '1')
+    for (const path of [
+      undefined,
+      '',
+      relative(root, home),
+      `${home}${sep}..${sep}kiro-home`,
+      cwd
+    ]) {
+      vi.stubEnv(override, path)
+      await expect(read(messages)).resolves.toBeUndefined()
+    }
+  })
+
+  it('accepts the primary alone and does not double-count the same root', async () => {
+    await rename(home, primary)
+    await expect(read()).resolves.toBe(reply)
+    await expect(read(messages)).resolves.toBeUndefined()
+    vi.stubEnv(override, `${primary}${sep}`)
+    await expect(read()).resolves.toBe(reply)
+  })
+
+  it('rejects duplicate manifests even if the hook names one root or one copy is invalid', async () => {
+    await cp(home, primary, { recursive: true })
+    await expect(read()).resolves.toBeUndefined()
+    await expect(read(messages)).resolves.toBeUndefined()
+    await expect(read(join(primary, relative(home, messages)))).resolves.toBeUndefined()
+    await writeFile(primaryManifest, '{')
+    await expect(read(messages)).resolves.toBeUndefined()
+  })
+
+  it('distinguishes an absent primary manifest from a dangling link or non-directory ancestor', async () => {
+    await mkdir(dirname(primaryManifest), { recursive: true })
+    await expect(read()).resolves.toBe(reply)
+    await symlink(join(root, 'absent'), primaryManifest, 'file')
+    await expect(read()).resolves.toBeUndefined()
+    await rm(primary, { recursive: true })
+    await symlink(join(root, 'absent'), primary, 'dir')
+    await expect(read()).resolves.toBeUndefined()
+    await rm(primary)
+    await writeFile(primary, '')
+    await expect(read()).resolves.toBeUndefined()
+  })
+
+  it('rejects a symlinked alternate or a hook path through an untrusted alias', async () => {
+    const alias = join(root, 'alias')
+    await symlink(home, alias, 'dir')
+    await expect(read(join(alias, relative(home, messages)))).resolves.toBeUndefined()
+    vi.stubEnv(override, alias)
+    await expect(read()).resolves.toBeUndefined()
+  })
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'does not treat an inaccessible primary as absent',
+    async () => {
+      await mkdir(primary, { mode: 0o700 })
+      try {
+        await chmod(primary, 0)
+        await expect(read()).resolves.toBeUndefined()
+      } finally {
+        await chmod(primary, 0o700)
+      }
+    }
+  )
+
+  it('refuses a second manifest published while reading the selected journal', async () => {
+    const original = snapshots.readSnapshot
+    const spy = vi.spyOn(snapshots, 'readSnapshot').mockImplementationOnce(async (...args) => {
+      const snapshot = await original(...args)
+      await cp(home, primary, { recursive: true })
+      return snapshot
+    })
+    try {
+      await expect(read()).resolves.toBeUndefined()
+      expect(spy).toHaveBeenCalled()
+    } finally {
+      spy.mockRestore()
     }
   })
 })

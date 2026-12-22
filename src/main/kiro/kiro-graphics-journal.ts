@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto'
 import { lstat, realpath } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import { resolveKiroHomeDir } from '../../shared/agent-launch/environment/kiro-home'
 import { readSnapshot, sameSnapshot } from './kiro-journal-snapshot'
 import { asRecord } from '../ai-vault/parsing/session-record-fields'
 
 type JournalInput = {
   sessionId: string
+  // Canonical local cwd, verified by the Stop handler before journal lookup.
   cwd: string
   prompt: string
   openedAt: number
@@ -54,6 +55,16 @@ function recordTime(value: unknown): number {
     : Number.NaN
 }
 
+function consistentId(previous: string | undefined, value: unknown): string | undefined {
+  if (value == null) {
+    return previous
+  }
+  if (typeof value !== 'string' || !value || (previous !== undefined && value !== previous)) {
+    throw new Error('Inconsistent journal identity')
+  }
+  return value
+}
+
 /** Work backwards from EOF. Never search past a newer user/turn to find one that fits. */
 function completedReply(buffer: Buffer, offset: number, input: JournalInput): string | undefined {
   if (buffer.at(-1) !== 10) {
@@ -92,26 +103,8 @@ function completedReply(buffer: Buffer, offset: number, input: JournalInput): st
         : payload.type === 'session_event'
           ? asRecord(payload.context)
           : payload
-    if (identity?.executionId != null) {
-      if (
-        typeof identity.executionId !== 'string' ||
-        !identity.executionId ||
-        (execution !== undefined && identity.executionId !== execution)
-      ) {
-        return undefined
-      }
-      execution = identity.executionId
-    }
-    if (identity?.turnId != null) {
-      if (
-        typeof identity.turnId !== 'string' ||
-        !identity.turnId ||
-        (turnId !== undefined && identity.turnId !== turnId)
-      ) {
-        return undefined
-      }
-      turnId = identity.turnId
-    }
+    execution = consistentId(execution, identity?.executionId)
+    turnId = consistentId(turnId, identity?.turnId)
 
     switch (payload.type) {
       case 'user': {
@@ -226,10 +219,53 @@ function completedReply(buffer: Buffer, offset: number, input: JournalInput): st
   return undefined
 }
 
+function manifestPath(home: string, session: string): string {
+  const local = process.platform === 'win32' ? /^[a-z]:[\\/]/i.test(home) : isAbsolute(home)
+  const unsafe = /^[\\/]{2}/.test(home) || home.split(/[\\/]/).includes('..')
+  if (!local || unsafe || !basename(join(home, '.'))) {
+    throw new Error('Unsafe Kiro journal home')
+  }
+  return systemPath(join(home, session, 'session.json'))
+}
+
+// ENOENT can also mean a dangling directory link. Inspect only prefixes of this exact name;
+// absence is proven only below an existing canonical directory, never by a failed read.
+async function probeManifest(path: string) {
+  for (let current = path; ; current = dirname(current)) {
+    const stat = await lstat(current, { bigint: true }).catch((error: unknown) => {
+      if (asRecord(error)?.code !== 'ENOENT' || current === dirname(current)) {
+        throw error
+      }
+    })
+    if (stat) {
+      if (current !== path && (!stat.isDirectory() || (await realpath(current)) !== current)) {
+        throw new Error('Unsafe manifest ancestor')
+      }
+      return current === path ? stat : undefined
+    }
+  }
+}
+
+async function selectManifest(session: string) {
+  const home = resolveKiroHomeDir()
+  const primary = manifestPath(home, session)
+  const override = process.env.VITE_ORCA_TERN_LAB === '1' && process.env.ORCA_TERN_KIRO_JOURNAL_HOME
+  const alternate = override ? manifestPath(override, session) : primary
+  if (primary === alternate) {
+    return { path: primary }
+  }
+  const configured = process.env.KIRO_HOME?.trim()
+  const [main, alt] = await Promise.all([probeManifest(primary), probeManifest(alternate)])
+  if (Boolean(main) === Boolean(alt) || (!main && configured && configured !== home)) {
+    throw new Error('No unique authorized session manifest')
+  }
+  return { path: main ? primary : alternate, stat: main ?? alt, absent: main ? alternate : primary }
+}
+
 /**
  * Single read for an already accepted local lab Stop. The caller may retry after the hook
  * returns (Kiro can still be appending completion records), only for the same turn and receipt times.
- * No directory listing, cwd file access, alternate home, V2 fallback, or path from a payload.
+ * No directory listing, cwd file access, V2 fallback, or root selected by a hook.
  */
 export async function readKiroGraphicsJournal(input: JournalInput): Promise<string | undefined> {
   try {
@@ -244,22 +280,18 @@ export async function readKiroGraphicsJournal(input: JournalInput): Promise<stri
     ) {
       return undefined
     }
-    const home = resolveKiroHomeDir()
-    if (!isAbsolute(home) || /^[\\/]{2}/.test(home) || home.split(/[\\/]/).includes('..')) {
-      return undefined
-    }
     // For a single CLI workspace, Kiro hashes its canonical path and uses the first 16 hex digits.
     const cwdKey =
       process.platform === 'win32' ? input.cwd.replaceAll('\\', '/').toLowerCase() : input.cwd
     const bucket = createHash('sha256').update(cwdKey).digest('hex').slice(0, 16)
-    const session = systemPath(join(home, 'sessions', bucket, input.sessionId))
-    const messages = join(session, 'messages.jsonl')
+    const selected = await selectManifest(join('sessions', bucket, input.sessionId))
+    const messages = join(dirname(selected.path), 'messages.jsonl')
     if (input.transcriptPath !== undefined && systemPath(input.transcriptPath) !== messages) {
       return undefined
     }
 
-    const manifest = await readSnapshot(join(session, 'session.json'), MANIFEST_BYTES)
-    if (!manifest) {
+    const manifest = await readSnapshot(selected.path, MANIFEST_BYTES)
+    if (!manifest || (selected.stat && !sameSnapshot(selected.stat, manifest.before))) {
       return undefined
     }
     const header = asRecord(JSON.parse(utf8.decode(manifest.buffer)))
@@ -276,11 +308,8 @@ export async function readKiroGraphicsJournal(input: JournalInput): Promise<stri
       return undefined
     }
     const journal = await readSnapshot(messages, JOURNAL_TAIL_BYTES, true)
-    if (!journal) {
-      return undefined
-    }
-    const reply = completedReply(journal.buffer, journal.offset, input)
-    if (reply === undefined) {
+    const reply = journal && completedReply(journal.buffer, journal.offset, input)
+    if (!journal || reply === undefined) {
       return undefined
     }
     // Both named files must still be the snapshots which authorised and supplied these bytes.
@@ -292,7 +321,7 @@ export async function readKiroGraphicsJournal(input: JournalInput): Promise<stri
         return undefined
       }
     }
-    return reply
+    return selected.absent && (await probeManifest(selected.absent)) ? undefined : reply
   } catch {
     // Missing files, replacement races, partial JSONL and undecodable records all fail closed.
     return undefined

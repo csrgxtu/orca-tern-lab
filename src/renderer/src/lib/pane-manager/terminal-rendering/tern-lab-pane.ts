@@ -6,9 +6,7 @@ import { safeFit } from '../terminal-fit/pane-fit'
 import { isTernLabEnabled, mountTernLabSurface } from './tern-lab-surface'
 import type { TernLabSurface } from './tern-lab-surface'
 import { bindCodexReplies, markdownFeeder } from './tern-lab-markdown-delivery'
-import { bindKiroDelivery } from './tern-lab-kiro-delivery'
 import type { LocalCodexReply } from '../../../../../shared/agent-status/contracts/local-codex-reply'
-import type { LocalKiroGraphics } from '../../../../../shared/agent-status/contracts/local-kiro-graphics'
 import { isTerminalScrollIntentRebuildInFlight } from '../terminal-scroll/terminal-scroll-intent-rebuild'
 
 type Grid = { cols: number; rows: number }
@@ -20,11 +18,11 @@ type PaneBinding = {
   /** Channels are pane-addressed; also require the current, visible transport's actual PTY. */
   acceptsReply: (ptyId: string) => boolean
   listenForReplies?: (receive: (reply: LocalCodexReply) => void) => (() => void) | undefined
-  listenForKiroGraphics?: (receive: (reply: LocalKiroGraphics) => void) => (() => void) | undefined
 }
 
 type TernLabPane = {
   mount(binding: PaneBinding): void
+  offerKiroMarkdown(ptyId: string, markdown: string): void
   dispose(): void
 }
 
@@ -36,16 +34,9 @@ export function getTernLabPane(terminal: Terminal): TernLabPane | undefined {
   return prepared.get(terminal)
 }
 
-/** Capture actual xterm writes (including replay), before the pane publishes its PTY binding. */
-export function prepareTernLabPane(pane: ManagedPaneInternal): void {
-  const { terminal, xtermContainer, fitAddon } = pane
-  if (
-    !import.meta.env.DEV ||
-    !terminal.element ||
-    isWebClientLocation() ||
-    prepared.has(terminal)
-  ) {
-    return
+export function isDesktopTernLabEnabled(): boolean {
+  if (!import.meta.env.DEV || isWebClientLocation()) {
+    return false
   }
   if (import.meta.env.VITE_ORCA_TERN_LAB === '1') {
     // The dedicated lab launcher seeds only a fresh profile. Explicit opt-out always wins.
@@ -54,10 +45,16 @@ export function prepareTernLabPane(pane: ManagedPaneInternal): void {
         window.localStorage.setItem('orca.ternLab', '1')
       }
     } catch {
-      return
+      return false
     }
   }
-  if (!isTernLabEnabled()) {
+  return isTernLabEnabled()
+}
+
+/** Capture actual xterm writes (including replay), before the pane publishes its PTY binding. */
+export function prepareTernLabPane(pane: ManagedPaneInternal): void {
+  const { terminal, xtermContainer, fitAddon } = pane
+  if (!terminal.element || prepared.has(terminal) || !isDesktopTernLabEnabled()) {
     return
   }
   const element = terminal.element
@@ -72,6 +69,8 @@ export function prepareTernLabPane(pane: ManagedPaneInternal): void {
   let rollback: HTMLButtonElement | null = null
   let surface: TernLabSurface | null = null
   let active = false
+  let pendingMarkdown: { ptyId: string; markdown: string } | undefined
+  let renderMarkdown: ((ptyId: string, markdown: string) => void) | undefined
   const originalWrite = terminal.write
   const originalFocus = terminal.focus
   const originalPropose = fitAddon.proposeDimensions
@@ -90,6 +89,8 @@ export function prepareTernLabPane(pane: ManagedPaneInternal): void {
     prepared.delete(terminal)
     abort.abort()
     pending.length = 0
+    pendingMarkdown = undefined
+    renderMarkdown = undefined
     if (terminal.write === write) {
       terminal.write = originalWrite
     }
@@ -211,25 +212,6 @@ export function prepareTernLabPane(pane: ManagedPaneInternal): void {
       }
       const feedMarkdown = markdownFeeder((bytes) => surface?.feed(bytes))
 
-      const showPendingKiro = bindKiroDelivery({
-        host,
-        signal: abort.signal,
-        accepts: binding.acceptsReply,
-        listen: binding.listenForKiroGraphics,
-        focus: () => {
-          if (binding.canInteract() && binding.isActivePane()) {
-            focusPanePreservingOverlays(pane)
-          }
-        },
-        markdown: (text) => {
-          if (
-            terminal.buffer.active.type === 'normal' &&
-            !isTerminalScrollIntentRebuildInFlight(terminal)
-          ) {
-            feedMarkdown(text)
-          }
-        }
-      })
       const mounted = await mountTernLabSurface(host, {
         signal: abort.signal,
         onWrite(bytes) {
@@ -285,20 +267,31 @@ export function prepareTernLabPane(pane: ManagedPaneInternal): void {
       host.inert = false
       host.style.visibility = 'visible'
       host.dataset.ternLab = 'ready'
-      showPendingKiro()
-      bindCodexReplies(
-        binding.listenForReplies,
-        (id) =>
-          active &&
-          binding.acceptsReply(id) &&
-          terminal.buffer.active.type === 'normal' &&
-          !isTerminalScrollIntentRebuildInFlight(terminal),
-        feedMarkdown,
-        fail,
-        abort.signal
-      )
+      const acceptsMarkdown = (id: string): boolean =>
+        active &&
+        binding.acceptsReply(id) &&
+        terminal.buffer.active.type === 'normal' &&
+        !isTerminalScrollIntentRebuildInFlight(terminal)
+      renderMarkdown = (id, text) => {
+        if (acceptsMarkdown(id)) {
+          try {
+            feedMarkdown(text)
+          } catch {
+            fail('Could not render reply graphics')
+          }
+        }
+      }
+      if (pendingMarkdown) {
+        renderMarkdown(pendingMarkdown.ptyId, pendingMarkdown.markdown)
+        pendingMarkdown = undefined
+      }
+      if (abort.signal.aborted) {
+        return
+      }
+      bindCodexReplies(binding.listenForReplies, acceptsMarkdown, feedMarkdown, fail, abort.signal)
       rollback = doc.createElement('button')
       rollback.type = 'button'
+      rollback.dataset.ternUseXterm = ''
       rollback.textContent = 'Use xterm'
       rollback.title = 'Keep this session and switch its renderer to xterm'
       rollback.style.cssText =
@@ -319,5 +312,16 @@ export function prepareTernLabPane(pane: ManagedPaneInternal): void {
   terminal.write = write
   terminal.clear = clear
   terminal.reset = reset
-  prepared.set(terminal, { mount: (binding) => void mount(binding), dispose: () => stop(false) })
+  prepared.set(terminal, {
+    mount: (binding) => void mount(binding),
+    offerKiroMarkdown(ptyId, markdown) {
+      if (renderMarkdown) {
+        renderMarkdown(ptyId, markdown)
+      } else if (!abort.signal.aborted) {
+        // Only the latest text waits for WASM; PNGs never wait for a renderer.
+        pendingMarkdown = { ptyId, markdown }
+      }
+    },
+    dispose: () => stop(false)
+  })
 }

@@ -67,6 +67,8 @@ Web frames are denied unless their origin is listed at launch. Use comma-separat
 
 **Kiro CLI (local macOS, V3).** Use the Kiro CLI terminal, not a structured Chat tab. With Orca's Kiro agent hooks enabled, a completed reply containing `![Chart](./qps.png)` displays the actual PNG in a dismissible image row inside the same pane, including Kiro's normal full-screen TUI. Keep the terminal visible through the turn. The original TUI can still print `[image: Chart]`; the row is the image, and the composer stays usable. Only regular PNGs inside that workspace are read (up to three, 4 MiB combined). Files in `/tmp`, remote URLs, and labels without an image reference are not loaded. Ask Kiro to save outputs under the workspace and link them. New replies are displayed; existing history is not replayed.
 
+PNG delivery belongs to the local terminal session, not to the optional Tern canvas. If Tern times out or you choose **Use xterm** during a turn, its images still appear in that same pane. The launcher checks the lab journal and the invoking account's `KIRO_HOME` (default `~/.kiro`) **read-only**, for the exact session and workspace only. To keep journal lookup exclusively inside the lab, set `ORCA_TERN_KIRO_JOURNAL_HOME=''` when launching. A second root does not grant access to images outside the workspace or import login credentials.
+
 To test beside an already running lab instance, use a separate checkout and an absolute `ORCA_TERN_LAB_DIR`, e.g. `ORCA_TERN_LAB_DIR="$HOME/.orca-kiro-lab" sh config/scripts/development/launch/tern-lab.sh`. Never point concurrent instances at the same profile. A new profile may require its own Kiro login and Kiro hook setup.
 
 ## Installs and Builds

@@ -3,61 +3,50 @@ import { createKiroImageStrip, type KiroImageStrip } from './tern-lab-kiro-image
 
 type Delivery = {
   host: HTMLElement
-  signal: AbortSignal
   accepts(ptyId: string): boolean
-  listen?: (receive: (reply: LocalKiroGraphics) => void) => (() => void) | undefined
   focus(): void
-  markdown(text: string): void
+  markdown?(ptyId: string, text: string): void
 }
 
-/** Subscribe before the WASM mount. Only the latest pending live turn may cross that boundary. */
-export function bindKiroDelivery(d: Delivery): () => void {
+export function createKiroDelivery(d: Delivery) {
   let strip: KiroImageStrip | undefined
-  let pending: LocalKiroGraphics | undefined
-  let active = false
+  let owner: string | null = null
+  let disposed = false
   const seen = new Set<string>()
-  function show(reply: LocalKiroGraphics): void {
-    if (d.signal.aborted || !d.accepts(reply.ptyId)) {
-      return
-    }
-    if (reply.images.length) {
-      strip ??= createKiroImageStrip(d.host, d.focus)
-    }
-    strip?.show(reply.images)
-    d.markdown(reply.markdown)
-  }
-  const off = d.listen?.((reply) => {
-    if (d.signal.aborted || !d.accepts(reply.ptyId)) {
-      return
-    }
-    const key = JSON.stringify([reply.ptyId, reply.sessionId, reply.turnId])
-    if (seen.has(key)) {
-      return
-    }
-    if (seen.size === 64) {
-      seen.delete(seen.values().next().value!)
-    }
-    seen.add(key)
-    if (active) {
-      show(reply)
-    } else {
-      pending = reply
-    }
-  })
-  d.signal.addEventListener(
-    'abort',
-    () => {
-      off?.()
-      pending = undefined
+
+  function setOwner(ptyId: string | null): void {
+    if (ptyId !== owner) {
       strip?.dispose()
-    },
-    { once: true }
-  )
-  return () => {
-    active = true
-    if (pending) {
-      show(pending)
+      strip = undefined
+      seen.clear()
+      owner = ptyId
     }
-    pending = undefined
+  }
+
+  return {
+    setOwner,
+    receive(reply: LocalKiroGraphics): void {
+      if (disposed || !d.accepts(reply.ptyId)) {
+        return
+      }
+      setOwner(reply.ptyId)
+      const key = JSON.stringify([reply.sessionId, reply.turnId])
+      if (seen.has(key)) {
+        return
+      }
+      if (seen.size === 64) {
+        seen.delete(seen.values().next().value!)
+      }
+      seen.add(key)
+      if (reply.images.length) {
+        strip ??= createKiroImageStrip(d.host, d.focus)
+      }
+      strip?.show(reply.images)
+      d.markdown?.(reply.ptyId, reply.markdown)
+    },
+    dispose(): void {
+      disposed = true
+      setOwner(null)
+    }
   }
 }
