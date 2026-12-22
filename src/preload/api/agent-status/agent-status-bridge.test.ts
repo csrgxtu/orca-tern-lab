@@ -23,6 +23,8 @@ const graphics: LocalKiroGraphics = {
   ptyId: 'pty',
   sessionId: 'session',
   turnId: 'turn',
+  prompt: 'Draw',
+  startedAt: 1,
   markdown: 'chart',
   images: [{ alt: 'chart', png: Uint8Array.of(1) }]
 }

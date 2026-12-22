@@ -43,7 +43,6 @@ export function bindPanePtyView(session: ConnectPanePtySession, isCurrent: () =>
   const graphics = createKiroDelivery({
     host: pane.container,
     accepts: acceptsReply,
-    markdown: lab?.offerKiroMarkdown,
     focus() {
       if (canInteract() && isActivePane()) {
         focusPanePreservingOverlays(pane)
@@ -76,6 +75,7 @@ export function bindPanePtyView(session: ConnectPanePtySession, isCurrent: () =>
       acceptsReply,
       canInteract,
       isActivePane,
+      onUserInput: graphics.showLive,
       activate: () => manager.setActivePane(pane.id, { focus: false, interaction: 'user' }),
       listenForReplies: (receive) =>
         window.api.agentStatus.onLocalCodexReply?.(session.cacheKey, receive)

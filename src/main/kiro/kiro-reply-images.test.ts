@@ -40,6 +40,17 @@ describe.skipIf(process.platform === 'win32')('Kiro PNG replies', () => {
       )
     ).toEqual([])
   })
+  it('maps repeat references by UTF-16 source range, including when another image with the same alt is missing', async () => {
+    const src =
+      '中文🍎 Before ![图](missing.png) → ![图](qps%201.png) → ![第二次][chart].\n\n[chart]: <qps 1.png>'
+    const [direct, ref] = await loadKiroReplyImages(src, workspace, dir)
+    expect(src.slice(direct.sourceStart, direct.sourceEnd)).toBe('![图](qps%201.png)')
+    expect(src.slice(ref.sourceStart, ref.sourceEnd)).toBe('![第二次][chart]')
+    const twice = '![a](qps%201.png) then ![b](qps%201.png)'
+    const [one] = await loadKiroReplyImages(twice, workspace, dir)
+    expect(one.alsoAt?.map((r) => twice.slice(r.start, r.end))).toEqual(['![b](qps%201.png)'])
+  })
+
   it('rejects files outside the workspace including links and URLs even if the bytes are valid', async () => {
     const outside = join(root, 'secret.png')
     await writeFile(outside, pixel)

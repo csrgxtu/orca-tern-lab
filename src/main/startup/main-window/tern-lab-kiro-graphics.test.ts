@@ -24,6 +24,7 @@ const lab = vi.hoisted(() => ({
   workspace: vi.fn(),
   journal: vi.fn(),
   loadImages: vi.fn(),
+  loadFiles: vi.fn(),
   packaged: false
 }))
 vi.mock('electron', () => ({
@@ -57,6 +58,7 @@ vi.mock('./tern-lab-kiro-subscriptions', () => ({
   installKiroGraphicsSubscriptions: () => lab.subscription
 }))
 vi.mock('../../kiro/kiro-reply-images', () => ({ loadKiroReplyImages: lab.loadImages }))
+vi.mock('../../kiro/kiro-notebook-files', () => ({ loadKiroNotebookFiles: lab.loadFiles }))
 vi.mock('../../kiro/kiro-graphics-journal', () => ({ readKiroGraphicsJournal: lab.journal }))
 
 const session = 'sess_11111111-1111-4111-8111-111111111111'
@@ -96,6 +98,7 @@ describe('lab-only Kiro graphics routing', () => {
     lab.subscription.mockReturnValue({})
     lab.journal.mockResolvedValue(reply)
     lab.loadImages.mockResolvedValue(images)
+    lab.loadFiles.mockResolvedValue([])
     server = new AgentHookServer()
     await server.start({ env: 'production', userDataPath: join(root, 'orca') })
     installTernLabKiroGraphics(server)
@@ -127,9 +130,29 @@ describe('lab-only Kiro graphics routing', () => {
       sessionId: session,
       turnId: expect.stringMatching(/^opened:/),
       ptyId: 'pty-1',
+      prompt: 'draw',
+      startedAt: expect.any(Number),
       markdown: reply,
-      images
+      images,
+      files: []
     })
+  })
+
+  it('retains a concluded text-only turn even without attachments', async () => {
+    lab.loadImages.mockResolvedValue([])
+    lab.journal.mockResolvedValue('No changes today.')
+    await post('UserPromptSubmit', { prompt: 'Status?' })
+    await post('Stop')
+    await pending
+    expect(lab.send).toHaveBeenCalledExactlyOnceWith(
+      localKiroGraphicsChannel(PANE),
+      expect.objectContaining({
+        prompt: 'Status?',
+        markdown: 'No changes today.',
+        images: [],
+        files: []
+      })
+    )
   })
 
   it('preserves native assistant_response verbatim, including a path beyond the preview limit', async () => {

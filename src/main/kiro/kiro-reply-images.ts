@@ -53,14 +53,16 @@ function pngPixels(bytes: Buffer): Uint8Array | null {
   return null
 }
 
-function references(markdown: string): { alt: string; path: string }[] {
+type ImageRef = { alt: string; path: string; start: number; end: number }
+
+function references(markdown: string): ImageRef[] {
   // A label such as [image: chart] is terminal presentation, not a file path.
   if (markdown.length > 32768 || !markdown.includes('![')) {
     return []
   }
   const tree = parser.parse(markdown)
   const defs = new Map<string, string>()
-  const refs: { alt: string; path?: string; identifier?: string }[] = []
+  const refs: (Omit<ImageRef, 'path'> & { path?: string; identifier?: string })[] = []
   const walk = (node: Nodes): void => {
     if (node.type === 'definition') {
       if (!defs.has(node.identifier)) {
@@ -69,9 +71,13 @@ function references(markdown: string): { alt: string; path: string }[] {
       return
     }
     if (node.type === 'image' || node.type === 'imageReference') {
-      if (refs.length < 12) {
+      const start = node.position?.start.offset
+      const end = node.position?.end.offset
+      if (refs.length < 12 && start !== undefined && end !== undefined) {
         refs.push({
           alt: (node.alt ?? '').slice(0, 256),
+          start,
+          end,
           ...(node.type === 'image' ? { path: node.url } : { identifier: node.identifier })
         })
       }
@@ -86,7 +92,7 @@ function references(markdown: string): { alt: string; path: string }[] {
   walk(tree)
   return refs.flatMap((ref) => {
     const path = ref.path ?? defs.get(ref.identifier ?? '')
-    return path ? [{ alt: ref.alt, path }] : []
+    return path ? [{ alt: ref.alt, path, start: ref.start, end: ref.end }] : []
   })
 }
 
@@ -168,19 +174,23 @@ export async function loadKiroReplyImages(
     return []
   }
   const images: KiroReplyImage[] = []
-  const seen = new Set<string>()
+  const seen = new Map<string, KiroReplyImage | null>()
   let remaining = LIMIT
   for (const ref of refs) {
-    if (images.length >= 3 || remaining < 45) {
-      break
-    }
-    if (seen.has(ref.path)) {
+    const loaded = seen.get(ref.path)
+    if (loaded) {
+      ;(loaded.alsoAt ??= []).push({ start: ref.start, end: ref.end })
       continue
     }
-    seen.add(ref.path)
+    if (images.length >= 3 || remaining < 45 || loaded === null) {
+      continue
+    }
+    seen.set(ref.path, null)
     const png = await readOne(ref.path, root, dir, remaining).catch(() => null)
     if (png) {
-      images.push({ alt: ref.alt, png })
+      const image = { alt: ref.alt, png, sourceStart: ref.start, sourceEnd: ref.end }
+      images.push(image)
+      seen.set(ref.path, image)
       remaining -= png.byteLength
     }
   }

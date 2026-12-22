@@ -426,6 +426,9 @@ importers:
       '@vscode/tree-sitter-wasm':
         specifier: ^0.3.1
         version: 0.3.1(patch_hash=5d0ec04c18c7d6ca0ee781618004b2c3743533ca3e630f64196a5c0623db4ecd)
+      '@xmldom/xmldom':
+        specifier: 0.8.15
+        version: 0.8.15
       '@xterm/addon-fit':
         specifier: 0.12.0-beta.336
         version: 0.12.0-beta.336(@xterm/xterm@6.1.0-beta.340(patch_hash=77401cb0c872422cbeb28ed6ad70ddc94789a58c9900d3d2fc31305f6425cbcd))

@@ -1,0 +1,120 @@
+/* Pane tree sizing sets overflow:hidden inline. Only the notebook opts into document scrolling. */
+.pane[data-kiro-notebook] {
+  --kiro-chrome-offset: 0px;
+  display: flex;
+  flex-direction: column;
+  overscroll-behavior: contain;
+}
+
+:is(
+  .terminal-pane-root[data-pane-headers] .pane,
+  .pane[data-has-title],
+  .pane[data-has-recent-images],
+  .has-multiple-panes .pane:not([data-pane-zoomed])
+)[data-kiro-notebook] {
+  --kiro-chrome-offset: var(--orca-pane-title-height);
+}
+
+.pane[data-kiro-notebook='notebook'] {
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  scroll-padding-block-start: calc(var(--kiro-chrome-offset) + 2rem);
+}
+
+[data-kiro-controls] {
+  box-sizing: border-box;
+  position: sticky;
+  top: var(--kiro-chrome-offset);
+  z-index: 3;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  margin-block-start: calc(var(--kiro-chrome-offset) + var(--orca-pane-top-banner-height, 0px));
+  padding: 0.25rem 0.625rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--card-foreground);
+  background: var(--card);
+  font: var(--text-xs) / 1.4 var(--font-sans);
+  overflow-anchor: none;
+}
+
+[data-kiro-controls] strong {
+  min-width: 0;
+  margin-inline-end: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-kiro-controls] button {
+  min-width: 0;
+  padding: 0.2rem 0.45rem;
+  border-radius: 4px;
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+  cursor: pointer;
+}
+
+[data-kiro-controls] button:focus-visible,
+[data-kiro-history]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+[data-kiro-history] {
+  flex: none;
+  min-width: 0;
+  color: var(--foreground);
+  background: var(--background);
+  font: var(--text-sm) / 1.55 var(--font-sans);
+  user-select: text;
+}
+
+[data-kiro-history][hidden],
+[data-kiro-controls] [hidden] {
+  display: none;
+}
+
+[data-kiro-turn],
+[data-kiro-eviction] {
+  box-sizing: border-box;
+  max-width: 56rem;
+  margin-inline: auto;
+  padding: 1rem clamp(0.75rem, 3%, 2rem);
+  overflow-wrap: anywhere;
+}
+
+[data-kiro-turn] + [data-kiro-turn] {
+  border-top: 1px solid var(--border);
+}
+
+[data-kiro-turn] > h3,
+[data-kiro-eviction] {
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+}
+
+[data-kiro-turn] > h3 {
+  margin: 0 0 0.25rem;
+  font-weight: 600;
+}
+[data-kiro-prompt] {
+  margin: 0 0 0.85rem;
+  white-space: pre-wrap;
+}
+
+/* Resize the existing observed terminal box, not the xterm or its sandbox. It grows into free
+   space on short notebooks and retains a usable grid at the end of long documents. */
+.pane[data-kiro-notebook] > .xterm-container[data-kiro-live] {
+  margin-block: var(--pane-padding-y, 4px) !important;
+  height: auto !important;
+  min-height: 0;
+  flex: 1 0 clamp(11rem, 42%, 24rem);
+  overflow-anchor: none;
+}
+
+.pane[data-kiro-notebook='terminal'] > .xterm-container[data-kiro-live] {
+  flex: 1 1 0;
+}

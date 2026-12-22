@@ -15,6 +15,7 @@ import { ownerWindowShowsAgentPane } from '../../agent-hooks/window/owner-window
 import { isDescendantOrEqualExact } from '../../filesystem/local-file-io/filesystem-path-containment'
 import { readKiroGraphicsJournal } from '../../kiro/kiro-graphics-journal'
 import { loadKiroReplyImages } from '../../kiro/kiro-reply-images'
+import { loadKiroNotebookFiles } from '../../kiro/kiro-notebook-files'
 import { appWindowByKey } from '../../window/app-window-registry'
 import { ownerOfTab } from '../../window/app-window-routing'
 import { mainProcessState } from '../main-process-state'
@@ -259,19 +260,27 @@ export function installTernLabKiroGraphics(server: AgentHookServer): void {
           }
         }
       }
-      if (!markdown || !current()) {
+      if (!markdown || markdown.length > 32 * 1024 || !current()) {
         return
       }
-      const images = await loadKiroReplyImages(markdown, workspaceRoot, cwd)
-      if (!images.length || !current()) {
+      // Snapshot files for this turn before sending it. Later overwrites of the same filename
+      // must not change the artifact belonging to an earlier response. Text-only turns count too.
+      const [images, files] = await Promise.all([
+        loadKiroReplyImages(markdown, workspaceRoot, cwd),
+        loadKiroNotebookFiles(markdown, workspaceRoot, cwd)
+      ])
+      if (!current()) {
         return
       }
       open.target.send(localKiroGraphicsChannel(paneKey), {
         ptyId: open.ptyId,
         sessionId,
         turnId,
+        prompt: open.prompt.slice(0, 32 * 1024),
+        startedAt: open.openedAt,
         markdown,
-        images
+        images,
+        files
       } satisfies LocalKiroGraphics)
     } catch {
       // Closing a pane, withdrawing a subscription, or losing a file must not affect Kiro.

@@ -15,6 +15,7 @@ type PaneBinding = {
   canInteract: () => boolean
   isActivePane: () => boolean
   activate: () => void
+  onUserInput?: () => void
   /** Channels are pane-addressed; also require the current, visible transport's actual PTY. */
   acceptsReply: (ptyId: string) => boolean
   listenForReplies?: (receive: (reply: LocalCodexReply) => void) => (() => void) | undefined
@@ -22,7 +23,6 @@ type PaneBinding = {
 
 type TernLabPane = {
   mount(binding: PaneBinding): void
-  offerKiroMarkdown(ptyId: string, markdown: string): void
   dispose(): void
 }
 
@@ -69,8 +69,6 @@ export function prepareTernLabPane(pane: ManagedPaneInternal): void {
   let rollback: HTMLButtonElement | null = null
   let surface: TernLabSurface | null = null
   let active = false
-  let pendingMarkdown: { ptyId: string; markdown: string } | undefined
-  let renderMarkdown: ((ptyId: string, markdown: string) => void) | undefined
   const originalWrite = terminal.write
   const originalFocus = terminal.focus
   const originalPropose = fitAddon.proposeDimensions
@@ -89,8 +87,6 @@ export function prepareTernLabPane(pane: ManagedPaneInternal): void {
     prepared.delete(terminal)
     abort.abort()
     pending.length = 0
-    pendingMarkdown = undefined
-    renderMarkdown = undefined
     if (terminal.write === write) {
       terminal.write = originalWrite
     }
@@ -221,6 +217,7 @@ export function prepareTernLabPane(pane: ManagedPaneInternal): void {
             binding.canInteract() &&
             binding.isActivePane()
           ) {
+            binding.onUserInput?.()
             terminal.input(decoder.decode(bytes))
           }
         },
@@ -272,22 +269,6 @@ export function prepareTernLabPane(pane: ManagedPaneInternal): void {
         binding.acceptsReply(id) &&
         terminal.buffer.active.type === 'normal' &&
         !isTerminalScrollIntentRebuildInFlight(terminal)
-      renderMarkdown = (id, text) => {
-        if (acceptsMarkdown(id)) {
-          try {
-            feedMarkdown(text)
-          } catch {
-            fail('Could not render reply graphics')
-          }
-        }
-      }
-      if (pendingMarkdown) {
-        renderMarkdown(pendingMarkdown.ptyId, pendingMarkdown.markdown)
-        pendingMarkdown = undefined
-      }
-      if (abort.signal.aborted) {
-        return
-      }
       bindCodexReplies(binding.listenForReplies, acceptsMarkdown, feedMarkdown, fail, abort.signal)
       rollback = doc.createElement('button')
       rollback.type = 'button'
@@ -314,14 +295,6 @@ export function prepareTernLabPane(pane: ManagedPaneInternal): void {
   terminal.reset = reset
   prepared.set(terminal, {
     mount: (binding) => void mount(binding),
-    offerKiroMarkdown(ptyId, markdown) {
-      if (renderMarkdown) {
-        renderMarkdown(ptyId, markdown)
-      } else if (!abort.signal.aborted) {
-        // Only the latest text waits for WASM; PNGs never wait for a renderer.
-        pendingMarkdown = { ptyId, markdown }
-      }
-    },
     dispose: () => stop(false)
   })
 }
